@@ -1,0 +1,50 @@
+name: Activity
+
+on:
+  schedule:
+    - cron: "7 7 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/activity.js"
+      - "src/BLUUXART.woff2"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-activity
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22
+      - name: Update activity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUT: src/activity.svg
+        run: node src/activity.js
+      - name: Commit and push
+        env:
+          GH_PUSH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/activity.svg
+          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
+          git commit -m "chore(activity): refresh"
+          PUSH_URL="https://x-access-token:${GH_PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          for attempt in 1 2 3; do
+            if git pull --rebase --autostash origin "${GITHUB_REF_NAME}" && git push "$PUSH_URL" "HEAD:${GITHUB_REF_NAME}"; then exit 0; fi
+            echo "push attempt $attempt failed; retrying in $((attempt * 5))s"; sleep $((attempt * 5))
+          done
+          echo "ERROR: failed to push after 3 attempts"; exit 1
